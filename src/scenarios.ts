@@ -168,12 +168,78 @@ export const duplicateExternalId: Scenario = async ({ client }) => {
   };
 };
 
+// SC-06 — Partial-signature preservation: does the prepared keeperFundingTx arrive
+// already carrying server pre-signatures, such that the naive web3.js `tx.sign()`
+// would clobber them? We decode the prepared v0 tx and count filled signature slots.
+// This is the concrete, on-the-wire proof behind doc-blocker DB-04.
+export const partialSignatureExposure: Scenario = async ({ client }) => {
+  const created = await client.createTransfer(sample());
+  const id = idOf(created.body);
+  if (!id) return skip('SC-06', 'partial-signature preservation', 'create did not return an id');
+  const prep = await client.prepare(id);
+  const prepared = (prep.body as { preparedTxs?: { keeperFundingTx?: string | null } })?.preparedTxs;
+  const b64 = prepared?.keeperFundingTx ?? null;
+  if (!b64) return skip('SC-06', 'partial-signature preservation', 'no keeperFundingTx in prepare response');
+
+  const sig = inspectV0Signatures(b64);
+  const serverPresigned = sig.filled > 0;
+  return {
+    id: 'SC-06',
+    title: 'Prepared keeperFundingTx carries server pre-signatures the naive signer would clobber',
+    severity: serverPresigned ? 'High' : 'Low',
+    area: 'Signing / partial-signature preservation',
+    hypothesis:
+      'If the prepared v0 transaction already has filled signature slots, the docs MUST show addSignature (not .sign()), because .sign() replaces the signatures array.',
+    observed: serverPresigned
+      ? `keeperFundingTx has ${sig.filled}/${sig.total} signature slots already filled by the server. A client calling web3.js tx.sign([kp]) discards these -> broken transfer. Confirms DB-04.`
+      : `keeperFundingTx has 0 filled slots (${sig.total} total); clobber risk not demonstrated on this tx.`,
+    proposedFix:
+      'Document the addSignature pattern (sign tx.message.serialize(), then tx.addSignature(pubkey, sig)) and explicitly warn against .sign() on prepared txs. See DB-04 for the code block.',
+    reproducible: true,
+    agenticRelevance:
+      'An agent handed a v0 tx + keypair writes tx.sign([kp]) by default; with pre-signed slots present that silently destroys the keeper co-signature.',
+  };
+};
+
+// SC-07 — Expiry/resume null-field merge: after a prepare, re-preparing with a new
+// Idempotency-Key must return a coherent set of preparedTxs (null = already confirmed),
+// never error out or duplicate the funding tx. Probes the documented resume flow.
+export const expiryResumeMerge: Scenario = async ({ client }) => {
+  const created = await client.createTransfer(sample());
+  const id = idOf(created.body);
+  if (!id) return skip('SC-07', 'expiry/resume merge', 'create did not return an id');
+  const first = await client.prepare(id, uuid());
+  const second = await client.prepare(id, uuid()); // fresh key: documented resume path
+
+  const p1 = (first.body as { preparedTxs?: unknown })?.preparedTxs;
+  const p2 = (second.body as { preparedTxs?: unknown })?.preparedTxs;
+  const coherent = second.status < 400 && p2 !== undefined && p2 !== null;
+  return {
+    id: 'SC-07',
+    title: 'Re-prepare (resume) returns a coherent preparedTxs set',
+    severity: coherent ? 'Low' : 'High',
+    area: 'Expiry / resume',
+    hypothesis:
+      'Re-calling /prepare with a new Idempotency-Key must return preparedTxs (with null for already-confirmed groups), not an error or a divergent second funding tx.',
+    observed: coherent
+      ? `Resume returned a preparedTxs object (${first.status} then ${second.status}); inspect out/exchanges.json to confirm already-confirmed groups are null, not re-issued.`
+      : `Resume path degraded: second /prepare returned ${second.status} ${second.errorCode ?? ''} with preparedTxs=${JSON.stringify(p2)}. An interrupted agent cannot recover as documented.`,
+    proposedFix:
+      'Guarantee the resume contract: /prepare is safe to re-call; return null for confirmed groups and never re-issue a second keeperFundingTx for the same transfer. Document the exact null-field semantics.',
+    reproducible: true,
+    agenticRelevance:
+      'Agents crash/retry mid-flow constantly (rate limits, restarts). A resume path that errors or re-funds strands funds or double-funds.',
+  };
+};
+
 export const dynamicScenarios: Scenario[] = [
   missingIdempotencyKey,
   conflictingIdempotentReplay,
   outOfOrderConfirm,
   boundaryValidation,
   duplicateExternalId,
+  partialSignatureExposure,
+  expiryResumeMerge,
 ];
 
 // --- helpers ---
@@ -191,6 +257,37 @@ function idOf(body: unknown): string | undefined {
   }
   return undefined;
 }
+// Decode a base64 Solana transaction (legacy or v0) and count how many of its
+// signature slots are non-zero (i.e. already signed). Solana wire format begins
+// with a compact-u16 count followed by that many 64-byte Ed25519 signatures; an
+// all-zero 64-byte block is an empty slot. This needs no web3.js and no network.
+export function inspectV0Signatures(base64: string): { total: number; filled: number } {
+  const buf = Buffer.from(base64, 'base64');
+  const { value: count, bytesRead } = readCompactU16(buf, 0);
+  let filled = 0;
+  let offset = bytesRead;
+  for (let i = 0; i < count; i++) {
+    const slot = buf.subarray(offset, offset + 64);
+    if (slot.length === 64 && !slot.every((b) => b === 0)) filled++;
+    offset += 64;
+  }
+  return { total: count, filled };
+}
+
+function readCompactU16(buf: Buffer, start: number): { value: number; bytesRead: number } {
+  let value = 0;
+  let shift = 0;
+  let offset = start;
+  for (;;) {
+    const byte = buf[offset] ?? 0;
+    value |= (byte & 0x7f) << shift;
+    offset++;
+    if ((byte & 0x80) === 0) break;
+    shift += 7;
+  }
+  return { value, bytesRead: offset - start };
+}
+
 function skip(id: string, area: string, why: string): FindingCandidate {
   return {
     id,
