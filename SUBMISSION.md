@@ -38,7 +38,7 @@ tx.addSignature(kp.publicKey, sig); // fills only your slot, keeps the server's
 
 State plainly: never call `.sign()` on a prepared transaction; use `addSignature` so the keeper's co-signature survives.
 
-**Contact:** <your handle>
+**Contact:** Carson Rodrigues, rodriguescarson@gmail.com, carsonrodrigues.com
 
 ---
 
@@ -61,7 +61,7 @@ State plainly: never call `.sign()` on a prepared transaction; use `addSignature
 
 **Proposed fix:** Show both hosts and the prefix that maps to each: `mh_test_*` -> `https://devnet.multihopper.com/api/v1`, `mh_live_*` -> `https://multihopper.com/api/v1`. Add a one-line note that a key used against the wrong host returns MH_001.
 
-**Contact:** <your handle>
+**Contact:** Carson Rodrigues, rodriguescarson@gmail.com, carsonrodrigues.com
 
 ---
 
@@ -84,7 +84,7 @@ State plainly: never call `.sign()` on a prepared transaction; use `addSignature
 
 **Proposed fix:** Document the precedence in one table: which field is authoritative for replay versus rejection, and the exact response for each of the three combinations above. In particular, bind the Idempotency-Key to a hash of the request body and return a documented 409 on mismatch.
 
-**Contact:** <your handle>
+**Contact:** Carson Rodrigues, rodriguescarson@gmail.com, carsonrodrigues.com
 
 ---
 
@@ -104,7 +104,7 @@ State plainly: never call `.sign()` on a prepared transaction; use `addSignature
 
 **Proposed fix:** Replace the fixed sleep with poll-until-confirmed: after broadcasting each ordered group, poll `GET /transfers/{id}` or the RPC `getSignatureStatuses` until `confirmed` with a bounded timeout and retry. Keep 3 seconds only as an initial backoff.
 
-**Contact:** <your handle>
+**Contact:** Carson Rodrigues, rodriguescarson@gmail.com, carsonrodrigues.com
 
 ---
 
@@ -124,4 +124,4 @@ State plainly: never call `.sign()` on a prepared transaction; use `addSignature
 
 **Proposed fix:** State on the MCP page that the server is documentation-only (for retrieval-augmented coding) and that transfers run via the REST API, not MCP tools. Optionally ship a thin execution MCP server wrapping the REST endpoints, which would materially improve the agentic story.
 
-**Contact:** <your handle>
+**Contact:** Carson Rodrigues, rodriguescarson@gmail.com, carsonrodrigues.com
