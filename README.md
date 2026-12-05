@@ -1,22 +1,50 @@
 # multihopper-bounty
 
-Agentic bug-hunt harness + findings for MultiHopper's [**"Break It Before Users Do"**](https://superteam.fun/earn/listing/break-it-before-users-do-multihopper-agentic-flow-bugs-and-fixes) bounty (4 × 250 USDC, ~Jul 10 2026, global-eligible).
+An agentic bug hunt against the MultiHopper transfer API, built for MultiHopper's
+["Break It Before Users Do"](https://superteam.fun/earn/listing/break-it-before-users-do-multihopper-agentic-flow-bugs-and-fixes)
+bounty on Superteam Earn (July 2026).
+
+The question it asks: when an LLM agent integrates this API by following the public docs, where does
+it go wrong, and does the server stop it? Agents retry, reorder calls and take the obvious library
+default, so the hunt targets exactly those paths.
 
 ## What's here
 
-- **`FINDINGS.md`** — 6 ready-to-submit documentation/agentic-blocker findings (Part A), verified against the public docs with **no credentials needed**. Each has a proposed fix. These are eligible submissions today.
-- **`src/`** — a TypeScript harness that drives the devnet REST API through adversarial scenarios (idempotency, broadcast ordering, two-step confirm, boundary validation) and writes a severity-ranked report with captured request/response evidence (Part B — High/Critical findings).
+| Path | What it is |
+|---|---|
+| `FINDINGS.md` | Five documentation and agentic-integration findings, checked against the public docs on 2026-07-02 with no credentials. Each has repro steps, evidence and a proposed fix. |
+| `SUBMISSION.md` | The same findings in the bounty's submission format. |
+| `src/` | A TypeScript harness that drives the devnet REST API through adversarial scenarios and writes a severity-ranked report with the captured requests and responses. |
 
-## Submit the doc-blockers now (no setup)
+### Documentation findings
 
-Read `FINDINGS.md`, sanity-check each against the current docs (they move), then submit **DB-04 and DB-01 first** — highest agentic impact. Each finding is its own submission entry per the listing format: title, severity, what you built, repro steps, evidence, proposed fix, contact.
+| ID | Finding |
+|---|---|
+| DB-01 | The agentic guide documents the production base URL, so a `mh_test_` key hits the wrong host |
+| DB-03 | Two overlapping dedupe mechanisms (Idempotency-Key and externalId) with an undocumented interaction |
+| DB-04 | No sample for preserving the server's partial signature; the documented rule is the opposite of the web3.js default |
+| DB-05 | Fixed "add a 3-second delay" waits with no failure or backoff guidance |
+| DB-06 | The public MCP server exposes doc-search tools only, not the transfer flow |
 
-Superteam onboarding: email signup at superteam.fun/earn → talent profile (location = India, fine for this Global listing) → submit via the listing's "Submit Now" form. Payout is USDC to the wallet on your Earn profile; no KYC for external-sponsor listings.
+### Harness scenarios
 
-## Run the dynamic harness (needs a devnet key)
+| ID | Scenario |
+|---|---|
+| SC-01 | Create a transfer without an Idempotency-Key |
+| SC-02 | Reuse an Idempotency-Key with a conflicting payload |
+| SC-03 | Call confirm-broadcast out of order |
+| SC-04 | Hops outside the documented 3–10 range |
+| SC-05 | Duplicate externalId across two creates |
+| SC-06 | Server pre-signatures that a naive signer would overwrite |
+| SC-07 | Re-prepare (resume) returns a coherent set of prepared transactions |
 
-1. Create a devnet API key at `devnet.multihopper.com/developer/dashboard` (format `mh_test_...`). Ping @enigmafund on Telegram to confirm the approved test env + any pre-funded devnet wallets/tokens.
-2. Fill env and run:
+## Running the harness
+
+Devnet only: no mainnet and no real funds. The ordering scenarios send dummy signature strings to
+probe the server's state-machine guards.
+
+1. Create a devnet API key (format `mh_test_...`) in the MultiHopper developer dashboard.
+2. Set the environment and run:
 
 ```bash
 pnpm install
@@ -28,12 +56,11 @@ MH_RECIPIENT=<devnet wallet pubkey> \
 pnpm hunt
 ```
 
-3. Review `out/findings-dynamic.md`. Any scenario that comes back **not** `Low` is submission-worthy — SC-02 (Critical: Idempotency-Key ignores the body) and SC-03 (High: out-of-order confirm accepted) are the ones to watch. `out/exchanges.json` holds the raw evidence.
+3. The report is written to `out/findings-dynamic.md`, with the raw evidence in `out/exchanges.json`.
 
-Everything runs against **devnet only** — no mainnet, no real funds. The ordering scenarios send dummy signature strings purely to probe server-side state-machine guards.
+`pnpm typecheck` checks the client and scenarios. The API surface mirrors MultiHopper's agentic
+integration guide as of 2026-07-02; if the docs have changed, adjust `src/client.ts`.
 
-## Notes
+## Author
 
-- API surface mirrors `dev-docs.multihopper.com/guides/agentic-integration` as of 2026-07-02; if the docs changed, adjust `src/client.ts`.
-- `pnpm typecheck` keeps the client/scenarios honest.
-- Duplicates are credited to the earliest complete submission, so submit early.
+[Carson Rodrigues](https://carsonrodrigues.com)
